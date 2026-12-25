@@ -77,6 +77,10 @@ final class InAppMessagePresenter: NSObject {
     /// teardown.
     private var currentMessageId: String?
 
+    /// The Cancel Flow on screen, when the sheet is one's and not a
+    /// message's. Told when the sheet closes.
+    private var cancelFlow: CancelFlowSheet?
+
     /// Runs `show` calls one at a time, in call order.
     private let showQueue = InAppMessagePresentationQueue()
 
@@ -85,6 +89,11 @@ final class InAppMessagePresenter: NSObject {
     /// waits. Past it, `show` tears the sheet down and throws
     /// `noPresentingViewController`.
     var presentTimeout: TimeInterval = 5
+
+    /// How long a Cancel Flow's page may take to call `galva.ready()` once
+    /// its sheet is up. Past it the sheet closes and the flow falls back:
+    /// the subscriber came to cancel, and a blank sheet would block that.
+    var cancelFlowReadyTimeout: TimeInterval = 10
 
     /// The active sheet's WebView — the `InAppMessageHost` requirement the
     /// bridge reaches it through.
@@ -194,20 +203,87 @@ final class InAppMessagePresenter: NSObject {
             throw InAppMessageError.bundleUnavailable
         }
 
+        try await presentSheet(
+            id: message.id,
+            cancelFlow: nil,
+            bundleURL: bundleURL,
+            in: scene,
+            prefetchedProducts: prefetchedProducts,
+            deepLinkParameters: deepLinkParameters
+        )
+    }
+
+    /// Show a Cancel Flow, and return its outcome once the sheet closes.
+    /// Takes its turn with `show`, and replaces a message on screen: the
+    /// subscriber asked for this one. Throws if the sheet can't be presented.
+    func showCancelFlow(
+        _ session: CancelFlowSession,
+        bundleURL: URL,
+        in scene: UIWindowScene? = nil,
+        prefetchedProducts: [String: AnyJSONValue] = [:]
+    ) async throws -> CancelFlow.Outcome {
+        let flow = CancelFlowSheet(session: session)
+        try await showQueue.run(id: flow.id) {
+            guard let scene = scene ?? Self.activeWindowScene() else {
+                throw InAppMessageError.noPresentingViewController
+            }
+            if currentMessageId != nil {
+                await dismissAnimated(reason: "replaced")
+            }
+            try await presentSheet(
+                id: flow.id,
+                cancelFlow: flow,
+                bundleURL: bundleURL,
+                in: scene,
+                prefetchedProducts: prefetchedProducts,
+                deepLinkParameters: [:]
+            )
+        }
+        closeIfNeverReady(flow)
+        return await flow.waitUntilClosed()
+    }
+
+    /// Close `flow`'s sheet if its page still hasn't called `galva.ready()`
+    /// after `cancelFlowReadyTimeout`.
+    private func closeIfNeverReady(_ flow: CancelFlowSheet) {
+        Task { @MainActor [weak self, weak flow] in
+            guard let timeout = self?.cancelFlowReadyTimeout else { return }
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            guard let self, let flow, self.cancelFlow === flow,
+                  self.viewController?.hasRevealed == false else { return }
+            self.logger.warning(.inAppMessages, "cancel flow page never became ready")
+            flow.markPageFailed()
+            await self.dismissAnimated(reason: "never_ready")
+        }
+    }
+
+    /// Build the sheet for a page and present it. Steps 3–6 of showing a
+    /// message, and all of showing a Cancel Flow, whose session and page the
+    /// caller already has.
+    private func presentSheet(
+        id: String,
+        cancelFlow: CancelFlowSheet?,
+        bundleURL: URL,
+        in scene: UIWindowScene,
+        prefetchedProducts: [String: AnyJSONValue],
+        deepLinkParameters: [String: String]
+    ) async throws {
         // 3. Wait for a host VC UIKit will present on.
         let deadline = ProcessInfo.processInfo.systemUptime + presentTimeout
         guard await readyHost(in: scene, until: deadline) != nil else {
             logger.warning(.inAppMessages, "show(in:) — no host VC ready to present on",
-                           metadata: ["messageId": message.id])
+                           metadata: ["messageId": id])
             throw InAppMessageError.noPresentingViewController
         }
 
         // 4. Build the WebView + bridge + VC. Inject the StoreKit product
         //    summary as `window.galvaProducts` before any bundle script
         //    runs so offer screens have pricing without an extra fetch.
-        currentMessageId = message.id
+        currentMessageId = id
+        self.cancelFlow = cancelFlow
         let (webView, bridge) = makeWebViewAndBridge(
-            messageId: message.id,
+            messageId: id,
+            cancelFlow: cancelFlow,
             bundleURL: bundleURL,
             prefetchedProducts: prefetchedProducts,
             deepLinkParameters: deepLinkParameters
@@ -216,7 +292,8 @@ final class InAppMessagePresenter: NSObject {
         let vc = InAppMessageViewController(
             webView: webView,
             bundleURL: bundleURL,
-            messageId: message.id,
+            messageId: id,
+            allowsSwipeToDismiss: cancelFlow != nil,
             logger: logger
         )
         vc.delegate = self
@@ -226,13 +303,13 @@ final class InAppMessagePresenter: NSObject {
         //    presented something during the hop above.
         guard let host = await readyHost(in: scene, until: deadline) else {
             logger.warning(.inAppMessages, "show(in:) — no host VC ready to present on",
-                           metadata: ["messageId": message.id])
+                           metadata: ["messageId": id])
             await discard(vc)
             throw InAppMessageError.noPresentingViewController
         }
         logger.info(.inAppMessages, "show(in:) presenting sheet", metadata: [
-            "messageId": message.id,
-            "version": version,
+            "messageId": id,
+            "bundle": bundleURL.lastPathComponent,
             "host": String(describing: type(of: host)),
         ])
         let presented = await Self.waitForUIKit(until: deadline) { done in
@@ -240,14 +317,18 @@ final class InAppMessagePresenter: NSObject {
         }
         guard presented else {
             logger.warning(.inAppMessages, "show(in:) — sheet not presented in time",
-                           metadata: ["messageId": message.id])
+                           metadata: ["messageId": id])
             await discard(vc)
             throw InAppMessageError.noPresentingViewController
         }
 
         // 6. On screen: only now mark the message active, which also marks
         //    it presented — so every failure above leaves it deliverable.
-        await messageManager.setActiveMessageId(message.id)
+        if cancelFlow == nil {
+            await messageManager.setActiveMessageId(id)
+        } else {
+            await messageManager.setActiveCancelFlow(id)
+        }
         // Gone again during that hop: it was shown, but isn't active.
         if viewController !== vc {
             await messageManager.setActiveMessageId(nil)
@@ -270,6 +351,7 @@ final class InAppMessagePresenter: NSObject {
 
     private func makeWebViewAndBridge(
         messageId: String,
+        cancelFlow: CancelFlowSheet?,
         bundleURL: URL,
         prefetchedProducts: [String: AnyJSONValue],
         deepLinkParameters: [String: String]
@@ -279,6 +361,7 @@ final class InAppMessagePresenter: NSObject {
         // lockstep without copy-paste drift.
         InAppMessageWebViewFactory.make(
             messageId: messageId,
+            cancelFlow: cancelFlow,
             bundleURL: bundleURL,
             messageManager: messageManager,
             identity: identity,
@@ -391,7 +474,10 @@ final class InAppMessagePresenter: NSObject {
         viewController = nil
         bridge = nil
         currentMessageId = nil
+        let closedFlow = cancelFlow
+        cancelFlow = nil
         await messageManager.setActiveMessageId(nil)
+        closedFlow?.sheetDidClose()
     }
 
     // MARK: - Host VC discovery

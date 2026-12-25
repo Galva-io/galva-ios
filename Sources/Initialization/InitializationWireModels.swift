@@ -6,11 +6,13 @@
 //
 //  Scope on iOS
 //  ────────────
-//  The iOS client only uses three pieces of the response:
+//  The iOS client only uses these pieces of the response:
 //      • `webviewVersions`       — drives bundle prefetch + show fallback
 //      • `batchCollection`       — server-tuned flush window for the queue
 //      • `appstore.productIds`   — fed into StoreKit prefetch so offer
 //                                  pricing is ready before the WebView opens
+//      • `hostedPortalUrl`       — optional; a web subscriber's way to cancel
+//                                  when the Cancel Flow can't be shown
 //
 //  The server may also return `playstore.productIds` for Android clients;
 //  the iOS SDK ignores that branch entirely.
@@ -21,7 +23,8 @@
 //      {
 //        "webviewVersions": [...],
 //        "batchCollection": {...},
-//        "storekitProductIds": [...]
+//        "storekitProductIds": [...],
+//        "hostedPortalUrl": "https://…"     (when the server sent it)
 //      }
 //  The decoder accepts both the wire shape (`appstore.productIds`) and the
 //  cache shape (`storekitProductIds`), so the same Swift type round-trips
@@ -66,14 +69,22 @@ struct InitializationData: Sendable, Codable, Hashable {
     /// `/sdk/initialize` spec).
     let storekitProductIds: [String]
 
+    /// The app's hosted portal, e.g. `https://<app>.ongalva.io/portal`.
+    /// Where a web subscriber can cancel when the Cancel Flow sheet can't be
+    /// shown and Galva can't be reached to open a session. `nil` when the
+    /// server doesn't send it.
+    let hostedPortalUrl: String?
+
     init(
         webviewVersions: [String],
         batchCollection: BatchCollection,
-        storekitProductIds: [String]
+        storekitProductIds: [String],
+        hostedPortalUrl: String? = nil
     ) {
         self.webviewVersions = webviewVersions
         self.batchCollection = batchCollection
         self.storekitProductIds = storekitProductIds
+        self.hostedPortalUrl = hostedPortalUrl
     }
 
     struct BatchCollection: Sendable, Codable, Hashable {
@@ -97,6 +108,7 @@ struct InitializationData: Sendable, Codable, Hashable {
         case batchCollection
         case appstore            // wire shape: { productIds: [String] }
         case storekitProductIds  // cache shape: [String] (we wrote this)
+        case hostedPortalUrl     // the same in both shapes
     }
 
     /// Wire shape for the `appstore` (and `playstore`, ignored on iOS)
@@ -110,6 +122,7 @@ struct InitializationData: Sendable, Codable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.webviewVersions = try c.decode([String].self, forKey: .webviewVersions)
         self.batchCollection = try c.decode(BatchCollection.self, forKey: .batchCollection)
+        self.hostedPortalUrl = try c.decodeIfPresent(String.self, forKey: .hostedPortalUrl)
 
         // Cache shape wins when present — it's the canonical form we
         // wrote ourselves and doesn't need wire-format mapping.
@@ -148,5 +161,6 @@ struct InitializationData: Sendable, Codable, Hashable {
         // Canonical cache form — flat productId list. We never re-emit
         // the wire `appstore` / `playstore` blocks.
         try c.encode(storekitProductIds, forKey: .storekitProductIds)
+        try c.encodeIfPresent(hostedPortalUrl, forKey: .hostedPortalUrl)
     }
 }

@@ -47,7 +47,7 @@ extension NativeBridge {
         let appAccountToken = await identity.purchaseAttributionToken
         return BridgePageContext(
             messageId: messageId,
-            bridgeProtocol: SDKConstants.bridgeProtocolVersion,
+            bridgeProtocol: bridgeProtocol,
             sdkVersion: SDKIdentity.version,
             platform: "ios",
             appVersion: app.version,
@@ -56,7 +56,8 @@ extension NativeBridge {
             locale: Locale.current.identifier,
             safeArea: safe,
             storefrontCountryCode: storefrontCode,
-            appAccountToken: appAccountToken.uuidString.lowercased()
+            appAccountToken: appAccountToken.uuidString.lowercased(),
+            sessionToken: cancelFlow?.session.sessionToken
         )
     }
 

@@ -125,7 +125,18 @@ final class SDKCore {
     /// `nonisolated(unsafe)` for the same reason as the lifecycle observer:
     /// `@MainActor`-isolated but stored from `@GalvaActor` configure().
     nonisolated(unsafe) var presenter: InAppMessagePresenter?
+
+    /// The Cancel Flow being shown, from `CancelFlow.show` until its sheet
+    /// closes and any fallback has opened. See `SDKCore+CancelFlow.swift`.
+    var cancelFlowTask: Task<CancelFlow.Outcome, Never>?
     #endif
+
+    /// What the Cancel Flow asks of the system. Replaced in tests.
+    var cancelFlowEnvironment = CancelFlowEnvironment.live
+
+    /// How long each step before the Cancel Flow's sheet may take: opening
+    /// the session, then getting its page. Past it, the fallback runs.
+    var cancelFlowPrepareTimeout: TimeInterval = 10
 
     /// The configured "sink" — user-supplied or the default OSLog logger.
     /// Stored separately from `logger` because we need to re-wrap it in a
@@ -1118,10 +1129,7 @@ final class SDKCore {
         in scene: UIWindowScene? = nil,
         deepLinkParameters: [String: String] = [:]
     ) async throws {
-        guard configured,
-              let manager = inAppMessageManager,
-              let bundleCache,
-              let identity else {
+        guard configured, let manager = inAppMessageManager else {
             throw InAppMessages.Error.notConfigured
         }
         // Claim the stint's display slot BEFORE any async work — this is what
@@ -1130,7 +1138,6 @@ final class SDKCore {
         // Runs on GalvaActor, the same isolation as the poll's slot checks, so
         // the claim and the fetch gating can never race.
         manager.claimDisplaySlot(messageId: message.id)
-        let snapshotLogger = logger
 
         // Snapshot the current StoreKit product summary on the GalvaActor
         // BEFORE hopping to MainActor — the prefetcher is actor-isolated.
@@ -1139,30 +1146,11 @@ final class SDKCore {
         // serialization at the `window.galvaProducts` injection boundary.
         let products = storeKitPrefetcher?.currentSummaryObject() ?? [:]
 
-        // Snapshot the prefetcher reference too — it crosses the hop as
-        // a sendable reference (GalvaActor-isolated class, but reference
-        // passing is safe; we only call its methods through await).
-        let prefetcher = self.storeKitPrefetcher
-
-        // Hop to MainActor to construct / reuse the presenter. The
-        // presenter then runs its async show() on the main actor.
         do {
-            try await MainActor.run {
-                let presenter: InAppMessagePresenter
-                if let existing = self.presenter {
-                    presenter = existing
-                } else {
-                    presenter = InAppMessagePresenter(
-                        messageManager: manager,
-                        identity: identity,
-                        bundleCache: bundleCache,
-                        storeKitPrefetcher: prefetcher,
-                        logger: snapshotLogger
-                    )
-                    self.presenter = presenter
-                }
-                return presenter
-            }.show(
+            guard let presenter = await inAppMessagePresenter() else {
+                throw InAppMessages.Error.notConfigured
+            }
+            try await presenter.show(
                 message: message,
                 in: scene,
                 prefetchedProducts: products,
@@ -1174,6 +1162,35 @@ final class SDKCore {
             // poll deliver this message again if it might show then.
             manager.presentationFailed(messageId: message.id, error: error)
             throw InAppMessages.Error(error)
+        }
+    }
+
+    /// The presenter every UIKit sheet goes through, messages and Cancel
+    /// Flows alike, so at most one is on screen. Built on first use; `nil`
+    /// before configure() lands.
+    func inAppMessagePresenter() async -> InAppMessagePresenter? {
+        guard configured,
+              let manager = inAppMessageManager,
+              let bundleCache,
+              let identity else {
+            return nil
+        }
+        // The prefetcher crosses the hop as a sendable reference
+        // (GalvaActor-isolated class; its methods are only called through
+        // await).
+        let prefetcher = storeKitPrefetcher
+        let logger = self.logger
+        return await MainActor.run {
+            if let existing = self.presenter { return existing }
+            let presenter = InAppMessagePresenter(
+                messageManager: manager,
+                identity: identity,
+                bundleCache: bundleCache,
+                storeKitPrefetcher: prefetcher,
+                logger: logger
+            )
+            self.presenter = presenter
+            return presenter
         }
     }
 

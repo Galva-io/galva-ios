@@ -11,9 +11,9 @@
 //        viewDidDisappear) gives us clean hooks for setup + teardown.
 //      • Sheets render with the system's standard chrome (corner
 //        radius, dim-out behind) without us re-implementing any of it.
-//        The grabber is suppressed and swipe-to-dismiss is disabled
-//        (`isModalInPresentation = true`) so the bundle's own CTA /
-//        `galva.dismiss()` is the only path out. A page that can't load
+//        The grabber is suppressed and, for messages, swipe-to-dismiss is
+//        disabled (`isModalInPresentation = true`) so the bundle's own
+//        CTA / `galva.dismiss()` is the only path out. A page that can't load
 //        closes the sheet through `InAppMessageNavigationPolicy`.
 //      • Lives in the host scene's window hierarchy, so accessibility
 //        focus and system gestures (Reachability, Stage Manager) behave
@@ -84,6 +84,7 @@ final class InAppMessageViewController: UIViewController {
         webView: WKWebView,
         bundleURL: URL,
         messageId: String,
+        allowsSwipeToDismiss: Bool = false,
         logger: any GalvaLogger
     ) {
         self.webView = webView
@@ -94,8 +95,9 @@ final class InAppMessageViewController: UIViewController {
         self.modalPresentationStyle = .pageSheet
         // Block swipe-to-dismiss: the bundle owns the dismiss surface
         // (CTA, close button, `galva.dismiss()`), so the system swipe
-        // shouldn't take the message down out from under it.
-        self.isModalInPresentation = true
+        // shouldn't take the message down out from under it. A Cancel Flow
+        // allows it: the subscriber can leave at any time.
+        self.isModalInPresentation = !allowsSwipeToDismiss
         if let sheet = sheetPresentationController {
             // Single large detent keeps the bundle in charge of its own
             // layout — multi-detent sheets force the bundle to redo its

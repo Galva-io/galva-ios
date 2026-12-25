@@ -152,6 +152,12 @@ enum BridgeMethod: String, Sendable, Hashable, Codable {
     /// Present a system `UIAlertController`. Resolves with the id of the
     /// action the user tapped. See `NativeBridge.handleShowAlert`.
     case showAlert
+    /// Record how the Cancel Flow ended, for `CancelFlow.show`'s caller.
+    /// Cancel Flow pages only. See `NativeBridge.handleSetOutcome`.
+    case setOutcome
+    /// Present the App Store's in-app subscription sheet. Cancel Flow pages
+    /// only. See `NativeBridge.handleShowManageSubscriptions`.
+    case showManageSubscriptions
 }
 
 // MARK: - Page context (returned by `getPageContext`)
@@ -186,6 +192,9 @@ struct BridgePageContext: Sendable, Hashable, Codable {
     /// typed optional to match the other nullable fields and stay
     /// forward-compatible.
     let appAccountToken: String?
+    /// Authorizes the page's own calls for a Cancel Flow session. Left out
+    /// for messages.
+    var sessionToken: String? = nil
 
     enum PushAuthorization: String, Sendable, Hashable, Codable {
         case notDetermined, denied, authorized, provisional, ephemeral

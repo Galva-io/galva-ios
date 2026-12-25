@@ -15,6 +15,7 @@ Sources/
 │                                 Apple Search Ads, UUIDv7, SDKConstants
 ├── InAppMessages/              ← message manager + presenter, WebView, native bridge,
 │                                 StoreKit purchaser + product prefetcher
+├── CancelFlow/                 ← public CancelFlow API, its wire contracts and fallback
 ├── Initialization/             ← /sdk/initialize client + on-disk cache
 ├── Transactions/               ← Transaction.all sweep (purchase → user mapping)
 ├── Messages/                   ← MessageQueue, SQLite/InMemory storage,
@@ -100,6 +101,7 @@ The suite is organised by behavioural contract, not by source-file mirror. When 
 | `SDKCore*Tests` | integration tests using `SDKHarness` (no network, no real disk) |
 | `InAppMessage*Tests`, `Bridge*Tests` | message delivery (automatic and manual), display budget, native bridge wire format |
 | `PurchaseControllerTests` | purchase-controller dispatch and bridge error codes |
+| `CancelFlowContractTests`, `SDKCoreCancelFlowTests` | Cancel Flow session and `setOutcome` wire format, fallback page, outcome of a closed sheet |
 | `IntegrationSPITests` | the `@_spi` surface integration packages build on |
 | `PublicAPIReturnLatencyTests`, `BoundedQueueTests`, `FilteredLogPerformanceTests`, `MainThreadBudgetTests` | API return latency, queue cap, filtered-log cost, main-thread budgets |
 | `Uploader*Tests` | HTTP request shape + status classification via `URLProtocolStub` |
@@ -122,7 +124,7 @@ The swift-tools-version is 6.2, Xcode 26's, since that's the oldest Xcode that c
 
 SwiftPM builds this package from source, without library evolution, so adding a case to a public enum breaks every app that switches over it exhaustively. Sets that grow with the product, like `InAppMessages.WorkflowType` and `Galva.LogCategory`, are `RawRepresentable` structs with static values instead: adding one is a minor release, and an unknown server value still decodes.
 
-Public error enums (`InAppMessages.Error`, `Galva.PurchaseError`) stay enums. Their docs tell apps to switch with `@unknown default`, which turns a new case into a warning rather than a build failure, so they may gain cases in minor releases too. Closed sets (`Galva.LogLevel`, `Galva.Environment`, `Galva.PurchaseResult`) are plain enums.
+Public error enums (`InAppMessages.Error`, `Galva.PurchaseError`) and `CancelFlow.Outcome` stay enums. Their docs tell apps to switch with `@unknown default`, which turns a new case into a warning rather than a build failure, so they may gain cases in minor releases too. Closed sets (`Galva.LogLevel`, `Galva.Environment`, `Galva.PurchaseResult`) are plain enums.
 
 ### Integrations live in their own packages
 

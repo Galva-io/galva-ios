@@ -44,10 +44,14 @@ enum InAppMessageWebViewFactory {
     /// lets the bridge's `requestPurchase` handler skip a live
     /// `Product.products(for:)` round-trip when the SKU is warm.
     ///
+    /// `cancelFlow` is set when the page is a Cancel Flow's rather than a
+    /// message's; `messageId` is then its session id.
+    ///
     /// `bundleURL` is the bundle file the host will load — the one page the
     /// WebView may navigate to.
     static func make(
         messageId: String,
+        cancelFlow: CancelFlowSheet? = nil,
         bundleURL: URL,
         messageManager: InAppMessageManager,
         identity: IdentityStore,
@@ -59,6 +63,7 @@ enum InAppMessageWebViewFactory {
     ) -> (WKWebView, NativeBridge) {
         let bridge = NativeBridge(
             messageId: messageId,
+            cancelFlow: cancelFlow,
             messageManager: messageManager,
             identity: identity,
             storeKitPrefetcher: storeKitPrefetcher,
@@ -129,6 +134,7 @@ enum InAppMessageWebViewFactory {
         // presentation (released in `tearDown`).
         let policy = InAppMessageNavigationPolicy(bundleURL: bundleURL, logger: bridge.logger)
         policy.host = host
+        policy.onPageFailed = { [weak cancelFlow] in cancelFlow?.markPageFailed() }
         webView.navigationDelegate = policy
         webView.uiDelegate = policy
         bridge.navigationPolicy = policy

@@ -17,6 +17,7 @@
 //      • `NativeBridge+ShowAlert.swift`  — handleShowAlert + parse + gate
 //      • `NativeBridge+OpenURL.swift`    — openURL (open-manage-sub + deep-link)
 //      • `NativeBridge+PageContext.swift`— makePageContext + device probes
+//      • `NativeBridge+CancelFlow.swift` — setOutcome + showManageSubscriptions
 //
 //  Adding a new bridge method: extend `BridgeMethod` in `BridgeProtocol`,
 //  add a case to the `handle(envelope:)` switch below, and put the
@@ -91,6 +92,10 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
     /// concurrently-polled message presented by `.automatic`).
     let messageId: String
 
+    /// The Cancel Flow this bridge's page shows; `nil` for a message. Its
+    /// `messageId` is then the flow's session id.
+    let cancelFlow: CancelFlowSheet?
+
     let messageManager: InAppMessageManager
     let identity: IdentityStore
     let logger: any GalvaLogger
@@ -103,12 +108,14 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
 
     init(
         messageId: String,
+        cancelFlow: CancelFlowSheet? = nil,
         messageManager: InAppMessageManager,
         identity: IdentityStore,
         storeKitPrefetcher: StoreKitProductPrefetcher?,
         logger: any GalvaLogger
     ) {
         self.messageId = messageId
+        self.cancelFlow = cancelFlow
         self.messageManager = messageManager
         self.identity = identity
         self.storeKitPrefetcher = storeKitPrefetcher
@@ -194,6 +201,9 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
             return .success(.object(Self.toJSON(context)))
 
         case .getMessageData:
+            if let cancelFlow {
+                return .success(.object(cancelFlow.session.payload.json))
+            }
             guard let valid = await messageManager.payload(for: messageId) else {
                 return .failure(BridgeError(
                     code: .messageDataUnavailable,
@@ -219,6 +229,12 @@ final class NativeBridge: NSObject, WKScriptMessageHandler {
 
         case .showAlert:
             return await handleShowAlert(payload: envelope.payload)
+
+        case .setOutcome:
+            return handleSetOutcome(payload: envelope.payload)
+
+        case .showManageSubscriptions:
+            return await handleShowManageSubscriptions()
         }
     }
 

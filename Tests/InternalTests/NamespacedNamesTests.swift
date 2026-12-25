@@ -2,10 +2,10 @@
 //  NamespacedNamesTests.swift
 //  GalvaTests
 //
-//  The SDK's `AppUser`, `AppEvents` and `InAppMessages` are declared under
-//  `Galva`, with the top-level names as shorthands. An app with its own type
-//  of one of those names reaches the SDK's through `Galva.AppUser`,
-//  `Galva.AppEvents` and `Galva.InAppMessages`. `ShadowingApp` plays that
+//  The SDK's `AppUser`, `AppEvents`, `InAppMessages` and `CancelFlow` are
+//  declared under `Galva`, with the top-level names as shorthands. An app
+//  with its own type of one of those names reaches the SDK's through
+//  `Galva.AppUser`, `Galva.CancelFlow` and so on. `ShadowingApp` plays that
 //  app: inside it the plain names mean its own types, so this file only
 //  compiles if the qualified names name the SDK's types.
 //
@@ -19,10 +19,12 @@ private enum ShadowingApp {
     struct AppUser {}
     struct AppEvents {}
     struct InAppMessages {}
+    struct CancelFlow {}
 
     static var sdkAppUser: Any.Type { Galva.AppUser.self }
     static var sdkAppEvents: Any.Type { Galva.AppEvents.self }
     static var sdkMessage: Any.Type { Galva.InAppMessages.Message.self }
+    static var sdkCancelFlow: Any.Type { Galva.CancelFlow.self }
 
     /// The calls the README shows, written as such an app would. Compiled,
     /// never run.
@@ -40,6 +42,7 @@ final class NamespacedNamesTests: XCTestCase {
         XCTAssertTrue(ShadowingApp.sdkAppUser == AppUser.self)
         XCTAssertTrue(ShadowingApp.sdkAppEvents == AppEvents.self)
         XCTAssertTrue(ShadowingApp.sdkMessage == InAppMessages.Message.self)
+        XCTAssertTrue(ShadowingApp.sdkCancelFlow == CancelFlow.self)
     }
 
     func test_shadowingAppTypes_areTheApps() {
@@ -52,5 +55,6 @@ final class NamespacedNamesTests: XCTestCase {
         XCTAssertEqual(String(reflecting: AppUser.self), "Galva.Galva.AppUser")
         XCTAssertEqual(String(reflecting: AppEvents.self), "Galva.Galva.AppEvents")
         XCTAssertEqual(String(reflecting: InAppMessages.self), "Galva.Galva.InAppMessages")
+        XCTAssertEqual(String(reflecting: CancelFlow.self), "Galva.Galva.CancelFlow")
     }
 }
