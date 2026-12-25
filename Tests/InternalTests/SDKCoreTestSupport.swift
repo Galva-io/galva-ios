@@ -99,20 +99,22 @@ struct SDKHarness: Sendable {
     /// Wire in-app messaging into `core` (manager + bundle cache), as
     /// configure does, without the lifecycle observer. Returns the manager.
     @GalvaActor
-    func installInAppMessaging() -> InAppMessageManager {
-        let (manager, bundleCache) = makeInAppMessaging()
+    func installInAppMessaging(logger: any GalvaLogger = SilentLogger()) -> InAppMessageManager {
+        let (manager, bundleCache) = makeInAppMessaging(logger: logger)
         core.inAppMessageManager = manager
         core.bundleCache = bundleCache
         return manager
     }
 
     @GalvaActor
-    private func makeInAppMessaging() -> (manager: InAppMessageManager, bundleCache: WebViewBundleCache) {
+    private func makeInAppMessaging(
+        logger: any GalvaLogger = SilentLogger()
+    ) -> (manager: InAppMessageManager, bundleCache: WebViewBundleCache) {
         let client = APIClient(
             baseURL: URL(string: "https://api.galva.test")!,
             apiKey: "pk_test",
             session: URLProtocolStub.makeSession(),
-            logger: SilentLogger()
+            logger: logger
         )
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("galva-harness-\(UUID().uuidString)", isDirectory: true)
@@ -120,7 +122,7 @@ struct SDKHarness: Sendable {
             directoryURL: directory,
             client: client,
             cdnBaseURL: URL(string: "https://webview.galva.test")!,
-            logger: SilentLogger()
+            logger: logger
         ) else {
             preconditionFailure("Failed to create a bundle cache for test")
         }
@@ -129,8 +131,8 @@ struct SDKHarness: Sendable {
             identity: identity,
             stream: core.inAppMessageStream,
             bundleCache: bundleCache,
-            initialization: InitializationManager(client: client, cache: nil, logger: SilentLogger()),
-            logger: SilentLogger(),
+            initialization: InitializationManager(client: client, cache: nil, logger: logger),
+            logger: logger,
             isOptedOut: { [core] in core.isOptedOut },
             loadStorefrontTerritory: { nil }
         )

@@ -136,7 +136,7 @@ final class InAppMessageManager {
     /// Roll back a claim whose presentation failed (resolve rejected, bundle
     /// unavailable, no host) — nothing was shown, so the stint's budget is
     /// restored and the next poll may fetch again.
-    private func releaseDisplaySlot(messageId: String) {
+    func releaseDisplaySlot(messageId: String) {
         switch displaySlot {
         case .pending(let id) where id == messageId:
             displaySlot = .available
@@ -437,6 +437,14 @@ final class InAppMessageManager {
         }
     }
 
+    /// A Cancel Flow went on screen: hold the display slot so a poll can't
+    /// deliver a message that would replace it. Not a message, so nothing is
+    /// marked presented. `setActiveMessageId(nil)` ends it.
+    func setActiveCancelFlow(_ id: String) {
+        activeMessageId = id
+        displaySlot = .used(messageId: id)
+    }
+
     /// Whether `messageId` already went on screen this run. Consulted by the
     /// `openCommunication` deep-link route so a re-fired URL doesn't re-present
     /// a message the user already saw (or burn the display budget doing so).
@@ -474,8 +482,28 @@ final class InAppMessageManager {
     /// without a `.storekit` config, or user not signed into the App
     /// Store. The server treats `nil` as "no storefront-specific rendering
     /// needed", so callers don't need to guard against it.
-    private func currentStorefrontTerritory() async -> String? {
+    func currentStorefrontTerritory() async -> String? {
         await loadStorefrontTerritory()
+    }
+
+    // MARK: - Cancel Flow
+
+    /// Open a Cancel Flow session. Here because the manager holds the only
+    /// `APIClient` the in-app stack has, as for `apiProxyFetch`.
+    func openCancelFlowSession(product: String?, signInToken: String?) async throws -> CancelFlowSession {
+        let request = CancelFlowSessionRequest(
+            product: product,
+            signInToken: signInToken,
+            anonymousId: identity.anonymousId,
+            endUserId: identity.endUserId,
+            storefrontCountryCode: await currentStorefrontTerritory(),
+            locale: Locale.current.identifier
+        )
+        let response: CancelFlowSessionResponse = try await client.post(
+            path: SDKConstants.portalSessionsPath,
+            body: request
+        )
+        return response.data
     }
 
     // MARK: - WebView API proxy (`apiFetch` bridge)

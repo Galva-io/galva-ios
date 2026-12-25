@@ -2,7 +2,13 @@
 
 All notable changes to the Galva iOS SDK are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the SDK follows [Semantic Versioning](https://semver.org/).
 
-Minor releases may add values to `InAppMessages.WorkflowType` and `Galva.LogCategory`, and cases to `InAppMessages.Error` and `Galva.PurchaseError`. Switch on those with a `default` or `@unknown default` case.
+Minor releases may add values to `InAppMessages.WorkflowType` and `Galva.LogCategory`, and cases to `InAppMessages.Error`, `Galva.PurchaseError` and `CancelFlow.Outcome`. Switch on those with a `default` or `@unknown default` case.
+
+## [Unreleased]
+
+### Added
+
+- **Cancel Flow:** `CancelFlow.show(in:product:signInToken:)` opens the Cancel Flow from your app's own cancel button and returns a `CancelFlow.Outcome` when its sheet closes: `.stayed` with the treatment the subscriber accepted, `.cancelled`, `.handedToStore`, `.closed` or `.couldNotBeShown`. When the sheet can't be shown, the SDK opens the App Store's subscription page, or your app's hosted page for a web subscription, so cancelling is never blocked. `CancelFlow` is declared under `Galva`, like `AppUser`: an app with its own type of that name writes `Galva.CancelFlow`.
 
 ## [1.0.0] - 2026-10-27
 

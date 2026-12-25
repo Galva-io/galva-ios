@@ -37,6 +37,10 @@ final class InAppMessageNavigationPolicy: NSObject {
     /// the bridge's.
     weak var host: (any InAppMessageHost)?
 
+    /// Called before closing the presentation of a page that failed, so a
+    /// Cancel Flow can tell that from the page's own `galva.dismiss()`.
+    var onPageFailed: (() -> Void)?
+
     init(bundleURL: URL, logger: any GalvaLogger) {
         self.bundleURL = bundleURL
         self.logger = logger
@@ -57,6 +61,7 @@ final class InAppMessageNavigationPolicy: NSObject {
     }
 
     private func close(reason: String) {
+        onPageFailed?()
         host?.dismiss(reason: reason)
     }
 }

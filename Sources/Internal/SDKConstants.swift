@@ -39,6 +39,14 @@ enum SDKConstants {
     /// Bump on any breaking change to the bridge wire protocol.
     static let bridgeProtocolVersion = "1.0"
 
+    /// Bridge contract version of a Cancel Flow page: 1.0 plus `setOutcome`
+    /// and `showManageSubscriptions`. Reported only for Cancel Flow sessions.
+    /// The published message pages declare compatibility with "1.0", which
+    /// the server reads as 1.0.x, so reporting 1.1 everywhere would leave
+    /// in-app messages without a page. Once pages declare "^1.0", the two
+    /// constants can become one.
+    static let cancelFlowBridgeProtocolVersion = "1.1"
+
     /// Default WebView bundle version the SDK falls back to when neither
     /// `/sdk/initialize` nor a server resolve has pinned one (typical of
     /// truly offline first launches). Build with a version known to be
@@ -67,6 +75,10 @@ enum SDKConstants {
     static func communicationResolvePath(messageId: UUID) -> String {
         "/identities/communications/\(messageId.uuidString.lowercased())/resolve"
     }
+
+    /// `POST /v1/portal/sessions` — open a session for a flow shown inside
+    /// the app. See `CancelFlowSessionRequest`.
+    static let portalSessionsPath = "/v1/portal/sessions"
 
     /// `POST /v1/transactions/observe` — reports
     /// `(originalTransactionId, userId)` mappings so Galva can join App
